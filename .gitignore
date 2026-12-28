@@ -1,0 +1,15 @@
+bin/
+obj/
+publish/
+.vs/
+packages/
+*.exe
+*.key
+*.pub
+*.pem
+*.pfx
+*.ppk
+id_ed25519*
+profile.json
+software.json
+.obsidian/
