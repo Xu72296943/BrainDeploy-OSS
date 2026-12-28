@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Commands.cs;../Deployment.cs;../DeploymentProfile.cs;../DeploymentSettings.cs;../GitHubSsh.cs;../InstallerPackages.cs;../InstallationDetector.cs;../InstallationLocations.cs;../VaultUnlock.cs;../VaultSync.cs" />
+    <Compile Include="../Commands.cs;../Deployment.cs;../DeploymentProfile.cs;../DeploymentSettings.cs;../GitHubSsh.cs;../InstallerPackages.cs;../InstallationDetector.cs;../InstallationLocations.cs;../Localization.cs;../VaultUnlock.cs;../VaultSync.cs" />
+    <EmbeddedResource Include="../Localization/*.json" LogicalName="BrainDeploy.Localization.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

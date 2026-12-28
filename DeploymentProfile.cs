@@ -37,21 +37,21 @@ internal sealed record DeploymentProfile(string Repository, string Vault, string
     public static DeploymentProfile Create(string repository, string vault, string branch, string githubUser)
     {
         string remote = CanonicalRemote(repository)
-            ?? throw new InvalidOperationException("请输入 github.com 的仓库链接，或填写「所有者/仓库名」。");
+            ?? throw new InvalidOperationException(Localization.Text("请输入 github.com 的仓库链接，或填写「所有者/仓库名」。"));
         branch = branch.Trim();
         if (branch.Length > 0 && !ValidBranch(branch))
-            throw new InvalidOperationException("分支名无效。请填写远端分支名，例如 main 或 notes/team，也可留空使用远端默认分支。");
+            throw new InvalidOperationException(Localization.Text("分支名无效。请填写远端分支名，例如 main 或 notes/team，也可留空使用远端默认分支。"));
         githubUser = githubUser.Trim();
         if (githubUser.Length > 0 && !Regex.IsMatch(githubUser, @"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z"))
-            throw new InvalidOperationException("请输入 GitHub 用户名，或留空使用 GitHub 实际识别的账号。");
+            throw new InvalidOperationException(Localization.Text("请输入 GitHub 用户名，或留空使用 GitHub 实际识别的账号。"));
 
         string folder = vault.Trim();
         if (!Path.IsPathFullyQualified(folder) || folder.Length < 3 || folder[1] != ':' ||
             folder.AsSpan(2).Contains(':') || folder.IndexOfAny(['<', '>', '"', '|', '?', '*']) >= 0)
-            throw new InvalidOperationException("请选择本机盘符下的完整文件夹路径，例如 C:\\Notes\\MyVault。");
+            throw new InvalidOperationException(Localization.Text("请选择本机盘符下的完整文件夹路径，例如 C:\\Notes\\MyVault。"));
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         if (folder == Path.GetPathRoot(folder) || !Directory.Exists(Path.GetPathRoot(folder)))
-            throw new InvalidOperationException("请选择可用盘符下的文件夹，不能使用盘符根目录。");
+            throw new InvalidOperationException(Localization.Text("请选择可用盘符下的文件夹，不能使用盘符根目录。"));
 
         return new(remote, folder, branch, githubUser);
     }

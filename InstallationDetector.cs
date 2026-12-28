@@ -16,14 +16,14 @@ internal sealed record SoftwareCheck(Package Package, InstallationState State, s
 {
     public string Label => State switch
     {
-        InstallationState.Usable when Package == Package.Obsidian => "已安装，启动待验证",
-        InstallationState.Usable => "已安装且可用",
-        InstallationState.Unusable => "已安装但不可用",
-        _ => "未安装"
+        InstallationState.Usable when Package == Package.Obsidian => Localization.Text("已安装，启动待验证"),
+        InstallationState.Usable => Localization.Text("已安装且可用"),
+        InstallationState.Unusable => Localization.Text("已安装但不可用"),
+        _ => Localization.Text("未安装")
     };
 
     public string Describe() => string.Join(Environment.NewLine,
-        new[] { $"{Package.Name} · {Label}", Version is null ? null : $"版本：{Version}", Path, Detail }
+        new[] { $"{Package.Name} · {Label}", Version is null ? null : Localization.Text("版本：{0}", Version), Path, Detail }
             .Where(text => !string.IsNullOrEmpty(text)));
 }
 
@@ -53,7 +53,7 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
                 bool partialGit = package == Package.Git && executable.Equals(settings.Git, StringComparison.OrdinalIgnoreCase)
                     && (File.Exists(settings.Ssh) || File.Exists(settings.SshKeygen));
                 if (location.Registered || partialGit)
-                    incomplete ??= Broken(package, executable, null, "该位置缺少程序文件，安装可能不完整。");
+                    incomplete ??= Broken(package, executable, null, Localization.Text("该位置缺少程序文件，安装可能不完整。"));
                 continue;
             }
             if (!checkedPaths.Add(executable))
@@ -72,8 +72,8 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
             failure ??= result;
         }
         return failure ?? incomplete ?? new(package, InstallationState.Missing, null, null, installed is null
-            ? "常用安装位置、登记信息和 PATH 中未找到可检测的程序。"
-            : "安装器已退出，但复检没有找到程序。请检查安装器结果或手动选择安装位置。");
+            ? Localization.Text("常用安装位置、登记信息和 PATH 中未找到可检测的程序。")
+            : Localization.Text("安装器已退出，但复检没有找到程序。请检查安装器结果或手动选择安装位置。"));
     }
 
     private async Task<SoftwareCheck> ProbeAsync(Package package, string executable, string? gitPath)
@@ -84,7 +84,7 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
             string file = Path.GetFileName(executable);
             if (!file.Equals(package.Executable, StringComparison.OrdinalIgnoreCase) &&
                 !(package == Package.Crypt && Regex.IsMatch(file, package.FilePattern, RegexOptions.IgnoreCase)))
-                throw new InvalidOperationException($"请选择已安装的 {package.Executable} 程序文件。");
+                throw new InvalidOperationException(Localization.Text("请选择已安装的 {0} 程序文件。", package.Executable));
 
             if (package == Package.Obsidian)
             {
@@ -92,27 +92,27 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
                 version = FileVersionInfo.GetVersionInfo(executable).FileVersion;
                 CheckObsidianFile(executable);
                 return new(package, InstallationState.Usable, executable, version,
-                    "程序文件检查通过，Obsidian 的启动检查在最后一步完成。");
+                    Localization.Text("程序文件检查通过，Obsidian 的启动检查在最后一步完成。"));
             }
 
             string prefix = package == Package.Git ? "git version " : "git-crypt ";
             CommandResult info = await commands.RunAsync(executable, ["--version"], timeout: TimeSpan.FromSeconds(8));
-            info.RequireSuccess("运行版本检测");
+            info.RequireSuccess(Localization.Text("运行版本检测"));
             if (!info.Text.StartsWith(prefix, StringComparison.Ordinal) || info.Text.Length <= prefix.Length)
-                throw new InvalidOperationException("程序未返回预期的版本格式。");
+                throw new InvalidOperationException(Localization.Text("程序未返回预期的版本格式。"));
             version = info.Text[prefix.Length..].Split('\n')[0].Trim();
 
             if (package == Package.Git)
             {
                 GitTools git = FindSshTools(executable);
                 await CheckSshToolsAsync(git);
-                return new(package, InstallationState.Usable, git.Git, version, "Git 与本机 OpenSSH 工具检查通过。", git);
+                return new(package, InstallationState.Usable, git.Git, version, Localization.Text("Git 与本机 OpenSSH 工具检查通过。"), git);
             }
             if (gitPath is not null)
                 await CheckGitCryptAsync(executable, gitPath);
             return new(package, InstallationState.Usable, executable, version, gitPath is null
-                ? "程序可运行，Git 就绪后会复检仓库联动。"
-                : "程序可运行，临时仓库联动检查通过。");
+                ? Localization.Text("程序可运行，Git 就绪后会复检仓库联动。")
+                : Localization.Text("程序可运行，临时仓库联动检查通过。"));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or
             InvalidOperationException or TimeoutException or BadImageFormatException)
@@ -132,7 +132,7 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
                 return tools;
         }
         return MakeTools(Path.Combine(Environment.SystemDirectory, "OpenSSH"))
-            ?? throw new InvalidOperationException("缺少可用的 ssh.exe 或 ssh-keygen.exe。请修复 Git 自带的 OpenSSH，或安装 Windows OpenSSH 客户端后重试。");
+            ?? throw new InvalidOperationException(Localization.Text("缺少可用的 ssh.exe 或 ssh-keygen.exe。请修复 Git 自带的 OpenSSH，或安装 Windows OpenSSH 客户端后重试。"));
 
         GitTools? MakeTools(string location)
         {
@@ -145,17 +145,17 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
     private async Task CheckSshToolsAsync(GitTools git)
     {
         CommandResult ssh = await commands.RunAsync(git.Ssh, ["-V"], timeout: TimeSpan.FromSeconds(8));
-        ssh.RequireSuccess("运行 ssh.exe");
+        ssh.RequireSuccess(Localization.Text("运行 ssh.exe"));
         if (!ssh.Text.StartsWith("OpenSSH_", StringComparison.Ordinal))
-            throw new InvalidOperationException("ssh.exe 未返回 OpenSSH 版本。");
+            throw new InvalidOperationException(Localization.Text("ssh.exe 未返回 OpenSSH 版本。"));
         // Fingerprint a public test input locally. No user key or network is involved.
         string testKey = DeploymentSettings.GitHubHostKey["github.com ".Length..] + "\n";
         using var input = new MemoryStream(Encoding.ASCII.GetBytes(testKey));
         CommandResult keygen = await commands.RunAsync(git.SshKeygen, ["-l", "-f", "-"],
             timeout: TimeSpan.FromSeconds(8), input: input);
-        keygen.RequireSuccess("运行 ssh-keygen.exe");
+        keygen.RequireSuccess(Localization.Text("运行 ssh-keygen.exe"));
         if (!keygen.Text.Contains("(ED25519)", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("ssh-keygen.exe 未返回 Ed25519 指纹。");
+            throw new InvalidOperationException(Localization.Text("ssh-keygen.exe 未返回 Ed25519 指纹。"));
     }
 
     private async Task CheckGitCryptAsync(string gitCrypt, string git)
@@ -164,9 +164,9 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
         try
         {
             (await commands.RunAsync(git, ["init", "--quiet", "--template="], scratch.FullName))
-                .RequireSuccess("创建临时联动检查仓库");
+                .RequireSuccess(Localization.Text("创建临时联动检查仓库"));
             (await commands.RunAsync(gitCrypt, ["status"], scratch.FullName, gitExecutable: git))
-                .RequireSuccess("检查 git-crypt 与当前 Git 联动");
+                .RequireSuccess(Localization.Text("检查 git-crypt 与当前 Git 联动"));
         }
         finally { scratch.Delete(recursive: true); }
     }
@@ -179,11 +179,11 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
         if (!reader.PEHeaders.IsExe || reader.PEHeaders.PEHeader is null ||
             !(machine is Machine.Amd64 or Machine.I386 ||
                 (machine == Machine.Arm64 && RuntimeInformation.OSArchitecture == Architecture.Arm64)))
-            throw new InvalidOperationException("程序文件不是本机支持的 Windows EXE。");
+            throw new InvalidOperationException(Localization.Text("程序文件不是本机支持的 Windows EXE。"));
 
         FileVersionInfo metadata = FileVersionInfo.GetVersionInfo(path);
         if (!string.Equals(metadata.ProductName, "Obsidian", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("程序文件的产品信息不符合 Obsidian。");
+            throw new InvalidOperationException(Localization.Text("程序文件的产品信息不符合 Obsidian。"));
     }
 
     private static async Task<string?> CheckInstalledPackageAsync(SoftwareCheck result, VerifiedPackage installed)
@@ -193,15 +193,15 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
             await using var file = File.OpenRead(result.Path!);
             string hash = Convert.ToHexString(await SHA256.HashDataAsync(file));
             return hash.Equals(installed.Hash, StringComparison.OrdinalIgnoreCase)
-                ? null : "安装后的 git-crypt 文件与所选安装包的 SHA-256 不一致。";
+                ? null : Localization.Text("安装后的 git-crypt 文件与所选安装包的 SHA-256 不一致。");
         }
 
-        string expected = installed.Version;
+        string? expected = installed.Version;
         string? actual = result.Version;
-        if (expected == "安装后检测")
+        if (expected is null)
             return null;
         if (actual is null)
-            return "安装后无法读取实际版本。";
+            return Localization.Text("安装后无法读取实际版本。");
         if (result.Package == Package.Git)
         {
             // Git for Windows setup names can omit the first Windows-only build suffix.
@@ -216,7 +216,7 @@ internal sealed class InstallationDetector(DeploymentSettings settings, Commands
             expected = expected.Split('-')[0];
         }
         return actual.Equals(expected, StringComparison.OrdinalIgnoreCase) ? null
-            : $"安装后检测到版本 {result.Version}，与所选安装包版本 {installed.Version} 不符。";
+            : Localization.Text("安装后检测到版本 {0}，与所选安装包版本 {1} 不符。", result.Version, installed.Version);
     }
 
     private static SoftwareCheck Broken(Package package, string path, string? version, string detail) =>

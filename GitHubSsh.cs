@@ -49,15 +49,15 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
         if (common.Length == 1)
             return WithAdjacentPublic(common[0]);
         if (common.Length > 1)
-            throw new InvalidOperationException("此备份包含多份 id_ed25519。请直接选择你要使用的私钥文件。");
+            throw new InvalidOperationException(Localization.Text("此备份包含多份 id_ed25519。请直接选择你要使用的私钥文件。"));
 
         string[] pairs = folders.SelectMany(folder => Directory.EnumerateFiles(folder, "*.pub"))
             .Select(path => path[..^4]).Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         return pairs.Length switch
         {
             1 => WithAdjacentPublic(pairs[0]),
-            0 => throw new InvalidOperationException("未找到 id_ed25519 或成对的密钥文件。若备份使用自定义文件名，请直接选择私钥。"),
-            _ => throw new InvalidOperationException("此备份包含多对密钥。请直接选择你要使用的私钥文件。")
+            0 => throw new InvalidOperationException(Localization.Text("未找到 id_ed25519 或成对的密钥文件。若备份使用自定义文件名，请直接选择私钥。")),
+            _ => throw new InvalidOperationException(Localization.Text("此备份包含多对密钥。请直接选择你要使用的私钥文件。"))
         };
     }
 
@@ -67,7 +67,7 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
     public Task<SshIdentity> ImportAsync(SshBackup backup) => CreateManagedAsync(async path =>
     {
         await using var input = File.OpenRead(backup.PrivateKey);
-        CheckKeyFileSize(input.Length, "SSH 私钥");
+        CheckKeyFileSize(input.Length, Localization.Text("SSH 私钥"));
         await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         await input.CopyToAsync(output);
     }, backup.PublicKey);
@@ -77,7 +77,7 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
         CommandResult generated = await commands.RunAsync(tools.Git.SshKeygen,
             ["-q", "-t", "ed25519", "-C", "brain-deploy", "-f", path, "-N", ""]);
         if (generated.ExitCode != 0)
-            throw new InvalidOperationException("OpenSSH 未能生成密钥。请检查用户目录的写入权限。");
+            throw new InvalidOperationException(Localization.Text("OpenSSH 未能生成密钥。请检查用户目录的写入权限。"));
     }, null);
 
     public async Task<SshCheck> CheckAsync(SshIdentity identity, CancellationToken cancellation = default)
@@ -86,7 +86,7 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
         {
             string? client = identity.NeedsAgent ? await FindAgentClientAsync(identity.Fingerprint, cancellation) : tools.Git.Ssh;
             if (client is null)
-                return new(SshAccess.NeedsAgent, "这把私钥有口令。请通过本机 OpenSSH 的 ssh-agent 加载私钥，再点「重新验证」。");
+                return new(SshAccess.NeedsAgent, Localization.Text("这把私钥有口令。请通过本机 OpenSSH 的 ssh-agent 加载私钥，再点「重新验证」。"));
 
             CommandResult auth = await commands.RunAsync(client, [.. Options(identity.Path), "-T", "git@github.com"],
                 timeout: TimeSpan.FromSeconds(10), cancellation: cancellation);
@@ -96,7 +96,7 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
             {
                 string account = authenticated.Groups["account"].Value;
                 if (settings.GitHubUser.Length > 0 && !account.Equals(settings.GitHubUser, StringComparison.OrdinalIgnoreCase))
-                    return new(SshAccess.WrongAccount, $"GitHub 识别的身份是 {account}，与配置的 {settings.GitHubUser} 不一致。请选择另一把密钥，或返回修改预期账号。");
+                    return new(SshAccess.WrongAccount, Localization.Text("GitHub 识别的身份是 {0}，与配置的 {1} 不一致。请选择另一把密钥，或返回修改预期账号。", account, settings.GitHubUser));
 
                 string branch = settings.Branch;
                 string command = BuildCommand(client, identity.Path);
@@ -106,19 +106,19 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
                      automatic ? "HEAD" : $"refs/heads/{branch}"],
                     timeout: TimeSpan.FromSeconds(20), cancellation: cancellation);
                 if (access.ExitCode != 0)
-                    return new(SshAccess.RepositoryUnavailable, $"GitHub 已识别 {account}，但无法读取目标仓库的{(automatic ? "默认分支" : $" {branch} 分支")}。请检查仓库地址、分支、读取权限及网络。{Environment.NewLine}{access.Text}");
+                    return new(SshAccess.RepositoryUnavailable, Localization.Text("GitHub 已识别 {0}，但无法读取目标仓库的{1}。请检查仓库地址、分支、读取权限及网络。\n{2}", account, (automatic ? Localization.Text("默认分支") : Localization.Text(" {0} 分支", branch)), access.Text));
                 if (automatic)
                 {
                     branch = ReadDefaultBranch(access.Output) ?? "";
                     if (branch.Length == 0)
-                        return new(SshAccess.RepositoryUnavailable, $"GitHub 已识别 {account}，但找不到可用的默认分支。请检查远端仓库是否已有提交，或手动指定分支。");
+                        return new(SshAccess.RepositoryUnavailable, Localization.Text("GitHub 已识别 {0}，但找不到可用的默认分支。请检查远端仓库是否已有提交，或手动指定分支。", account));
                 }
-                return new(SshAccess.Ready, $"GitHub 已识别 {account}，可以读取 {branch} 分支。", command, account, branch);
+                return new(SshAccess.Ready, Localization.Text("GitHub 已识别 {0}，可以读取 {1} 分支。", account, branch), command, account, branch);
             }
             if (auth.Text.Contains("Permission denied (publickey)", StringComparison.Ordinal))
-                return new(SshAccess.Rejected, "GitHub 未接受这把公钥。请确认它仍登记在对应账号，或选择另一把密钥。");
+                return new(SshAccess.Rejected, Localization.Text("GitHub 未接受这把公钥。请确认它仍登记在对应账号，或选择另一把密钥。"));
             return new(SshAccess.ConnectionFailed,
-                $"无法验证 GitHub SSH 连接。请检查网络或主机指纹后重试。{Environment.NewLine}{auth.Text}");
+                Localization.Text("无法验证 GitHub SSH 连接。请检查网络或主机指纹后重试。\n{0}", auth.Text));
         }
         catch (TimeoutException error)
         {
@@ -145,7 +145,7 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
     public async Task SelectAsync(SshIdentity identity, SshCheck result)
     {
         if (result.Status != SshAccess.Ready || result.Command is null || result.Branch is null || result.Account is null)
-            throw new InvalidOperationException("请先验证 SSH 密钥和 GitHub 仓库访问权限。");
+            throw new InvalidOperationException(Localization.Text("请先验证 SSH 密钥和 GitHub 仓库访问权限。"));
         string directory = Path.GetDirectoryName(identity.Path)!;
         if (Path.GetDirectoryName(directory)?.Equals(settings.ManagedSshKeys, StringComparison.OrdinalIgnoreCase) == true)
             await WriteMarkerAsync(Marker("active"), Path.GetFileName(directory));
@@ -159,10 +159,10 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
         Directory.CreateDirectory(Path.GetDirectoryName(settings.ManagedSshKeys)!);
         if (Directory.Exists(settings.ManagedSshKeys) &&
             (File.GetAttributes(settings.ManagedSshKeys) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidOperationException("Brain SSH 密钥目录是链接。请使用用户目录中的普通文件夹存放密钥。");
+            throw new InvalidOperationException(Localization.Text("Brain SSH 密钥目录是链接。请使用用户目录中的普通文件夹存放密钥。"));
 
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-        SecurityIdentifier user = identity.User ?? throw new InvalidOperationException("无法确认当前 Windows 用户。");
+        SecurityIdentifier user = identity.User ?? throw new InvalidOperationException(Localization.Text("无法确认当前 Windows 用户。"));
         var permissions = new DirectorySecurity();
         permissions.SetOwner(user);
         permissions.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
@@ -192,11 +192,11 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
 
     private async Task<SshIdentity> ReadIdentityAsync(string path, string? suppliedPublic)
     {
-        CheckKeyFileSize(new FileInfo(path).Length, "SSH 私钥");
+        CheckKeyFileSize(new FileInfo(path).Length, Localization.Text("SSH 私钥"));
         using (var reader = new StreamReader(path))
         {
             if (await reader.ReadLineAsync() != "-----BEGIN OPENSSH PRIVATE KEY-----")
-                throw new InvalidOperationException("所选文件不是 OpenSSH 私钥。请选择无 .pub 后缀的 Ed25519 私钥。");
+                throw new InvalidOperationException(Localization.Text("所选文件不是 OpenSSH 私钥。请选择无 .pub 后缀的 Ed25519 私钥。"));
         }
 
         CommandResult derived = await commands.RunAsync(tools.Git.SshKeygen, ["-y", "-P", "", "-f", path]);
@@ -214,17 +214,17 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
             }
         }
         if (publicKey is null)
-            throw new InvalidOperationException("无法读取所选 Ed25519 私钥。请检查文件是否有效以及当前用户是否有权访问。");
+            throw new InvalidOperationException(Localization.Text("无法读取所选 Ed25519 私钥。请检查文件是否有效以及当前用户是否有权访问。"));
 
         string fingerprint = await FingerprintAsync(publicKey);
         if (suppliedPublic is not null)
         {
             await using var input = File.OpenRead(suppliedPublic);
-            CheckKeyFileSize(input.Length, "SSH 公钥");
+            CheckKeyFileSize(input.Length, Localization.Text("SSH 公钥"));
             using var reader = new StreamReader(input);
             string? supplied = CanonicalPublic((await reader.ReadToEndAsync()).Trim());
             if (supplied is null || !supplied.Equals(publicKey, StringComparison.Ordinal))
-                throw new InvalidOperationException("选中的 SSH 公钥与私钥不配对。请重新选择同一对文件，或只导入私钥。");
+                throw new InvalidOperationException(Localization.Text("选中的 SSH 公钥与私钥不配对。请重新选择同一对文件，或只导入私钥。"));
         }
         return new(path, publicKey, fingerprint, needsAgent);
     }
@@ -232,7 +232,7 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
     private static void CheckKeyFileSize(long length, string description)
     {
         if (length is <= 0 or > MaxKeyFileBytes)
-            throw new InvalidOperationException($"{description}文件大小异常。请选择 OpenSSH Ed25519 密钥文件。");
+            throw new InvalidOperationException(Localization.Text("{0}文件大小异常。请选择 OpenSSH Ed25519 密钥文件。", description));
     }
 
     private static string? CanonicalPublic(string text)
@@ -250,7 +250,7 @@ internal sealed class GitHubSsh(DeploymentSettings settings, Commands commands, 
         CommandResult result = await commands.RunAsync(tools.Git.SshKeygen, ["-l", "-E", "sha256", "-f", "-"], input: input);
         string[] parts = result.Output.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (result.ExitCode != 0 || parts.Length < 3 || !parts[1].StartsWith("SHA256:", StringComparison.Ordinal) || parts[^1] != "(ED25519)")
-            throw new InvalidOperationException("无法验证此 Ed25519 公钥。");
+            throw new InvalidOperationException(Localization.Text("无法验证此 Ed25519 公钥。"));
         return parts[1];
     }
 

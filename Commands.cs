@@ -13,7 +13,7 @@ internal sealed record CommandResult(int ExitCode, string RawOutput, string RawE
     public void RequireSuccess(string action)
     {
         if (ExitCode != 0)
-            throw new InvalidOperationException($"{action}失败（退出码 {ExitCode}）。{Environment.NewLine}{Text}");
+            throw new InvalidOperationException(Localization.Text("{0}失败（退出码 {1}）。\n{2}", action, ExitCode, Text));
     }
 }
 
@@ -59,7 +59,7 @@ internal sealed class Commands(DeploymentSettings settings, ToolPaths? activePat
         start.Environment["LC_ALL"] = "C";
 
         using var process = Process.Start(start)
-            ?? throw new InvalidOperationException($"无法启动 {Path.GetFileName(executable)}。");
+            ?? throw new InvalidOperationException(Localization.Text("无法启动 {0}。", Path.GetFileName(executable)));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(timeout ?? TimeSpan.FromSeconds(30));
         Task<string> output = ReadOutputAsync(process, discardOutput, outputStream, limit.Token);
@@ -84,7 +84,7 @@ internal sealed class Commands(DeploymentSettings settings, ToolPaths? activePat
             }
             await process.WaitForExitAsync();
             cancellation.ThrowIfCancellationRequested();
-            throw new TimeoutException($"{Path.GetFileName(executable)} 未在规定时间内完成。请检查网络或本机环境后重试。");
+            throw new TimeoutException(Localization.Text("{0} 未在规定时间内完成。请检查网络或本机环境后重试。", Path.GetFileName(executable)));
         }
     }
 

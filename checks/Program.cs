@@ -1,6 +1,36 @@
 using BrainDeploy;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+Check(Localization.Languages.Count(language => language.Id.Length > 0) == 10, "ten interface languages are supported");
+Check(Localization.Resolve("", CultureInfo.GetCultureInfo("fr-CA")) == "fr"
+    && Localization.Resolve("", CultureInfo.GetCultureInfo("pt-PT")) == "pt-BR"
+    && Localization.Resolve("", CultureInfo.GetCultureInfo("ar-SA")) == "en"
+    && Localization.Resolve("ja", CultureInfo.GetCultureInfo("en-US")) == "ja",
+    "system language, fallback and explicit override are resolved");
+Dictionary<string, string> english = Localization.ReadCatalog("en");
+Check(english.Count >= 300, "complete English catalog is embedded");
+foreach (AppLanguage language in Localization.Languages.Where(language => language.Id.Length > 0 && language.Id != Localization.SourceLocale))
+{
+    Dictionary<string, string> catalog = Localization.ReadCatalog(language.Id);
+    Check(english.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(catalog.Keys), $"complete catalog for {language.Id}");
+    foreach ((string source, string message) in catalog)
+    {
+        CheckFormat(source, message, language.Id);
+        if (source.Contains("|*.", StringComparison.Ordinal) &&
+            !source.Split('|').Where((_, index) => index % 2 == 1)
+                .SequenceEqual(message.Split('|').Where((_, index) => index % 2 == 1)))
+            throw new InvalidOperationException($"Translated file filter changes its extension in {language.Id}: {source}");
+    }
+    Localization.Select(language.Id, CultureInfo.InvariantCulture);
+    Check(Localization.Text("选择 {0}", "git.exe") == string.Format(Localization.Culture, catalog["选择 {0}"], "git.exe"),
+        $"localized command text formats the original filename in {language.Id}");
+}
+
+Localization.Select(Localization.SourceLocale, CultureInfo.InvariantCulture);
 
 const string FixturePrivateDirectory = "受保护笔记";
 
@@ -445,6 +475,17 @@ static void Check(bool passed, string name)
     if (!passed)
         throw new InvalidOperationException($"FAIL {name}");
     Console.WriteLine($"PASS {name}");
+}
+
+static void CheckFormat(string source, string message, string locale)
+{
+    static IEnumerable<string> Placeholders(string template) => Regex.Matches(template, @"\{\d+")
+        .Select(match => match.Value).OrderBy(value => value, StringComparer.Ordinal);
+    CompositeFormat sourceFormat = CompositeFormat.Parse(source);
+    CompositeFormat translatedFormat = CompositeFormat.Parse(message);
+    if (string.IsNullOrWhiteSpace(message) || sourceFormat.MinimumArgumentCount != translatedFormat.MinimumArgumentCount ||
+        !Placeholders(source).SequenceEqual(Placeholders(message)))
+        throw new InvalidOperationException($"Invalid localization format for {locale}: {source}");
 }
 
 static async Task RejectAsync(Func<Task> action, string name)

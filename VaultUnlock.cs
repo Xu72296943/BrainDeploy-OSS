@@ -15,7 +15,7 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
     {
         CommandResult sparse = await GitAsync("config", "--type=bool", "--get", "core.sparseCheckout");
         if (sparse.ExitCode is not (0 or 1))
-            sparse.RequireSuccess("检查仓库检出范围");
+            sparse.RequireSuccess(Localization.Text("检查仓库检出范围"));
         return sparse.Output == "true";
     }
 
@@ -32,13 +32,13 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
         CheckKeyIsAbsent();
         bool configured = await IsSparseAsync();
         if (configured && !HasSyncOnlyPatterns())
-            throw new InvalidOperationException("当前稀疏检出范围由其他配置管理。请先检查该配置，再选择仅同步。");
+            throw new InvalidOperationException(Localization.Text("当前稀疏检出范围由其他配置管理。请先检查该配置，再选择仅同步。"));
 
         CommandResult staged = await GitAsync("diff", "--cached", "--quiet", "--no-ext-diff", "HEAD",
             "--", directory);
         if (staged.ExitCode == 1)
-            throw new InvalidOperationException("私人目录有暂存的改动。请先检查这些改动，再选择仅同步。");
-        staged.RequireSuccess("检查私人目录的暂存状态");
+            throw new InvalidOperationException(Localization.Text("私人目录有暂存的改动。请先检查这些改动，再选择仅同步。"));
+        staged.RequireSuccess(Localization.Text("检查私人目录的暂存状态"));
 
         IndexedFile[] index = await ReadIndexAsync();
         var files = new HashSet<string>(EnumeratePrivateFiles(), StringComparer.OrdinalIgnoreCase);
@@ -47,19 +47,19 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
             string path = FullPath(entry);
             bool present = files.Remove(path);
             if (present ? !IsCiphertext(path) || !await MatchesIndexAsync(entry) : !configured)
-                throw new InvalidOperationException($"私人目录有本地改动或文件缺失：{entry.Path}。请先检查该文件，再选择仅同步。");
+                throw new InvalidOperationException(Localization.Text("私人目录有本地改动或文件缺失：{0}。请先检查该文件，再选择仅同步。", entry.Path));
         }
         if (files.Count > 0)
-            throw new InvalidOperationException("私人目录还有未跟踪的本机文件。请先将这些文件妥善移出工作区，再选择仅同步。");
+            throw new InvalidOperationException(Localization.Text("私人目录还有未跟踪的本机文件。请先将这些文件妥善移出工作区，再选择仅同步。"));
 
         // Refresh the index stat cache before changing sparsity. Only the checked ciphertext is removed.
         (await RunLockedCheckoutAsync(["status", "--porcelain=v1", "--untracked-files=no"]))
-            .RequireSuccess("检查本机工作区");
+            .RequireSuccess(Localization.Text("检查本机工作区"));
         using var patterns = new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', syncOnlyPatterns) + "\n"));
         CommandResult sparse = configured
             ? await RunLockedCheckoutAsync(["sparse-checkout", "reapply"])
             : await RunLockedCheckoutAsync(["sparse-checkout", "set", "--no-cone", "--no-sparse-index", "--stdin"], patterns);
-        sparse.RequireSuccess("启用仅同步模式");
+        sparse.RequireSuccess(Localization.Text("启用仅同步模式"));
         await VerifySyncOnlyAsync();
     }
 
@@ -78,25 +78,25 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
     private void CheckKeyIsAbsent()
     {
         if (File.Exists(settings.RepoKey))
-            throw new InvalidOperationException("本机仓库已持有私人目录密钥。向导会保留当前密钥和工作区。");
+            throw new InvalidOperationException(Localization.Text("本机仓库已持有私人目录密钥。向导会保留当前密钥和工作区。"));
     }
 
     private async Task CheckPrivatePathsExcludedAsync()
     {
         if (!await IsSyncOnlyAsync())
-            throw new InvalidOperationException("本机检出范围不符合仅同步模式。请检查 Git 稀疏检出配置。");
+            throw new InvalidOperationException(Localization.Text("本机检出范围不符合仅同步模式。请检查 Git 稀疏检出配置。"));
         if (EnumeratePrivateFiles().Any())
-            throw new InvalidOperationException("私人目录中有本机文件。请先检查并妥善移走这些文件，再重试。");
+            throw new InvalidOperationException(Localization.Text("私人目录中有本机文件。请先检查并妥善移走这些文件，再重试。"));
         CommandResult paths = await GitAsync("ls-files", "-t", "-z", "--", directory);
-        paths.RequireSuccess("检查仅同步的私人路径");
+        paths.RequireSuccess(Localization.Text("检查仅同步的私人路径"));
         if (paths.RawOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries).Any(path => !path.StartsWith("S ", StringComparison.Ordinal)))
-            throw new InvalidOperationException("私人目录尚未完全排除在工作区外。请检查 Git 检出状态后再重试。");
+            throw new InvalidOperationException(Localization.Text("私人目录尚未完全排除在工作区外。请检查 Git 检出状态后再重试。"));
     }
 
     private IEnumerable<string> EnumeratePrivateFiles()
     {
         if (File.Exists(PrivatePath))
-            throw new InvalidOperationException("私人目录的位置已有本机文件。请先检查该路径。");
+            throw new InvalidOperationException(Localization.Text("私人目录的位置已有本机文件。请先检查该路径。"));
         if (!Directory.Exists(PrivatePath))
             yield break;
         var pending = new Stack<DirectoryInfo>();
@@ -104,11 +104,11 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
         while (pending.TryPop(out DirectoryInfo? folder))
         {
             if ((folder.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidOperationException("私人目录包含链接。请先检查本机文件，再更改同步模式。");
+                throw new InvalidOperationException(Localization.Text("私人目录包含链接。请先检查本机文件，再更改同步模式。"));
             foreach (FileSystemInfo entry in folder.EnumerateFileSystemInfos())
             {
                 if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidOperationException("私人目录包含链接。请先检查本机文件，再更改同步模式。");
+                    throw new InvalidOperationException(Localization.Text("私人目录包含链接。请先检查本机文件，再更改同步模式。"));
                 if (entry is DirectoryInfo child)
                     pending.Push(child);
                 else
@@ -138,13 +138,13 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
 
         IndexedFile[] encrypted = (await ReadIndexAsync()).Where(entry => IsCiphertext(FullPath(entry))).ToArray();
         if (encrypted.Length == 0)
-            throw new InvalidOperationException("未找到可用于验证密钥的私人目录密文。请检查仓库和 README 文件状态。");
+            throw new InvalidOperationException(Localization.Text("未找到可用于验证密钥的私人目录密文。请检查仓库和 README 文件状态。"));
 
         // Only refresh ciphertext that still matches the Git index. This also
         // makes a retry safe when some files were already decrypted.
         foreach (IndexedFile entry in encrypted)
             if (!await MatchesIndexAsync(entry))
-                throw new InvalidOperationException($"私人目录有本地密文改动：{entry.Path}。请先检查该文件再重试。");
+                throw new InvalidOperationException(Localization.Text("私人目录有本地密文改动：{0}。请先检查该文件再重试。", entry.Path));
 
         if (!File.Exists(settings.RepoKey))
         {
@@ -156,9 +156,9 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
         CommandResult restore = await commands.RunAsync(tools.Git.Git, ["-C", settings.Vault, "--literal-pathspecs",
             "restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"],
             timeout: TimeSpan.FromMinutes(5), input: paths);
-        restore.RequireSuccess("刷新私人目录");
+        restore.RequireSuccess(Localization.Text("刷新私人目录"));
         if (!await IsUnlockedAsync())
-            throw new InvalidOperationException("私人目录未通过明文验证。请检查备份密钥及 README 文件。");
+            throw new InvalidOperationException(Localization.Text("私人目录未通过明文验证。请检查备份密钥及 README 文件。"));
     }
 
     private async Task UnlockSyncOnlyAsync(string backup)
@@ -173,30 +173,30 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
             CommandResult blob = await commands.RunAsync(tools.Git.Git,
                 ["-C", settings.Vault, "cat-file", "blob", $":{directory}/README.md"],
                 outputStream: probe);
-            blob.RequireSuccess("读取已加密的 README");
+            blob.RequireSuccess(Localization.Text("读取已加密的 README"));
             probe.Position = 0;
             if (!HasCiphertextHeader(probe))
-                throw new InvalidOperationException("仓库中的 README 未通过密文检查。请先检查仓库状态。");
+                throw new InvalidOperationException(Localization.Text("仓库中的 README 未通过密文检查。请先检查仓库状态。"));
             probe.Position = 0;
             await InstallKeyAsync(backup, probe);
         }
         CommandResult restore = await commands.RunAsync(tools.Git.Git,
             ["-C", settings.Vault, "sparse-checkout", "disable"], timeout: TimeSpan.FromMinutes(5));
-        restore.RequireSuccess("检出已解锁的私人目录");
+        restore.RequireSuccess(Localization.Text("检出已解锁的私人目录"));
         if (!await IsUnlockedAsync())
-            throw new InvalidOperationException("私人目录未通过明文验证。请检查工作区后重试。");
+            throw new InvalidOperationException(Localization.Text("私人目录未通过明文验证。请检查工作区后重试。"));
     }
 
     private async Task<IndexedFile[]> ReadIndexAsync()
     {
         CommandResult files = await GitAsync("ls-files", "--stage", "-z", "--", directory);
-        files.RequireSuccess("检查私人目录的 Git 索引");
+        files.RequireSuccess(Localization.Text("检查私人目录的 Git 索引"));
         return files.RawOutput.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(line =>
         {
             string[] fields = line.Split('\t', 2);
             string[] metadata = fields[0].Split(' ');
             if (fields.Length != 2 || metadata.Length != 3 || metadata[2] != "0" || metadata[0] is not ("100644" or "100755"))
-                throw new InvalidOperationException("私人目录存在冲突或特殊文件。请检查工作区后重试。");
+                throw new InvalidOperationException(Localization.Text("私人目录存在冲突或特殊文件。请检查工作区后重试。"));
             return new IndexedFile(fields[1], metadata[1]);
         }).ToArray();
     }
@@ -224,7 +224,7 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
         {
             40 => HashAlgorithmName.SHA1,
             64 => HashAlgorithmName.SHA256,
-            _ => throw new InvalidOperationException("无法识别私人目录的 Git 对象格式。")
+            _ => throw new InvalidOperationException(Localization.Text("无法识别私人目录的 Git 对象格式。"))
         };
         await using var file = File.OpenRead(FullPath(entry));
         using var hash = IncrementalHash.CreateHash(algorithm);
@@ -238,7 +238,7 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
     private async Task InstallKeyAsync(string backup, Stream ciphertext)
     {
         if (!File.Exists(backup))
-            throw new InvalidOperationException("找不到 git-crypt 密钥文件。请连接备份盘后重新选择。");
+            throw new InvalidOperationException(Localization.Text("找不到 git-crypt 密钥文件。请连接备份盘后重新选择。"));
 
         // Windows git-crypt 0.7.0 cannot touch UTF-8 paths from the Git index.
         // Import its key in an empty temporary repo, then let Git restore files in the real repo.
@@ -246,7 +246,7 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
         try
         {
             (await commands.GitAsync("-C", scratch.FullName, "init", "--quiet", "--template="))
-                .RequireSuccess("准备临时解锁目录");
+                .RequireSuccess(Localization.Text("准备临时解锁目录"));
             const string tempKey = "unlock.key";
             string copy = Path.Combine(scratch.FullName, tempKey);
             CommandResult import;
@@ -261,12 +261,12 @@ internal sealed class VaultUnlock(DeploymentSettings settings, Commands commands
             }
             finally { File.Delete(copy); }
             if (import.ExitCode != 0)
-                throw new InvalidOperationException("git-crypt 无法导入所选密钥。请重新选择此仓库导出的备份密钥。");
+                throw new InvalidOperationException(Localization.Text("git-crypt 无法导入所选密钥。请重新选择此仓库导出的备份密钥。"));
 
             CommandResult proof = await commands.RunAsync(tools.GitCrypt, ["smudge"], scratch.FullName,
                 input: ciphertext, discardOutput: true);
             if (proof.ExitCode != 0)
-                throw new InvalidOperationException("备份密钥无法解密此仓库。请选择正确的 brain-git-crypt.key。");
+                throw new InvalidOperationException(Localization.Text("备份密钥无法解密此仓库。请选择正确的 brain-git-crypt.key。"));
 
             string verifiedKey = Path.Combine(scratch.FullName, ".git", "git-crypt", "keys", "default");
             string keyDirectory = Path.GetDirectoryName(settings.RepoKey)!;
